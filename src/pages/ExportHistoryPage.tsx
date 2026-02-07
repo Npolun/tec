@@ -15,6 +15,7 @@ import { getExportTasks } from '@/services/api';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ExportTask } from '@/types';
+import { toBeijingTime } from '@/utils/timeFormat';
 
 export default function ExportHistoryPage() {
   const { profile } = useAuth();
@@ -62,7 +63,7 @@ export default function ExportHistoryPage() {
   };
 
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString('zh-CN');
+    return toBeijingTime(dateString);
   };
 
   const formatFileSize = (bytes: number | null) => {

@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { getRinexDataById, createExportTask } from '@/services/api';
 import { ArrowLeft, Download, Loader2 } from 'lucide-react';
 import type { RinexData } from '@/types';
+import { toBeijingTime } from '@/utils/timeFormat';
 
 export default function DetailPage() {
   const { dataId } = useParams<{ dataId: string }>();
@@ -74,7 +75,7 @@ export default function DetailPage() {
   };
 
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString('zh-CN');
+    return toBeijingTime(dateString);
   };
 
   if (loading) {

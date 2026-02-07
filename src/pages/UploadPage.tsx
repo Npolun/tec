@@ -61,13 +61,45 @@ export default function UploadPage() {
       );
 
       const fileType = getFileType(uploadFile.file.name);
+      const fileName = uploadFile.file.name;
+      
+      // 检查是否存在同名文件
+      const { data: existingFiles } = await supabase.storage
+        .from('rinex-files')
+        .list(`${profile.id}/uploads`, {
+          search: fileName
+        });
+      
+      if (existingFiles && existingFiles.length > 0) {
+        // 存在同名文件，询问用户
+        const userChoice = window.confirm(
+          `检测到同名文件"${fileName}"已存在。\n\n点击"确定"覆盖原文件\n点击"取消"修改文件名后重新上传`
+        );
+        
+        if (!userChoice) {
+          // 用户选择取消，提示修改文件名
+          setFiles((prev) =>
+            prev.map((f, i) => 
+              i === index 
+                ? { ...f, status: 'error', error: '请修改文件名后重新上传' } 
+                : f
+            )
+          );
+          return;
+        }
+        
+        // 用户选择覆盖，删除旧文件
+        const oldFilePath = `${profile.id}/uploads/${existingFiles[0].name}`;
+        await supabase.storage.from('rinex-files').remove([oldFilePath]);
+      }
+      
       // 修复：文件路径第一层必须是用户ID，以符合Storage RLS策略
-      const filePath = `${profile.id}/uploads/${Date.now()}_${uploadFile.file.name}`;
+      const filePath = `${profile.id}/uploads/${Date.now()}_${fileName}`;
 
       // 创建上传任务
       const taskId = await createUploadTask(
         profile.id,
-        uploadFile.file.name,
+        fileName,
         filePath,
         uploadFile.file.size,
         fileType

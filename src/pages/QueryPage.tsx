@@ -18,6 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { queryRinexData } from '@/services/api';
 import { Search, Eye, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { RinexData, QueryCriteria } from '@/types';
+import { toBeijingTime } from '@/utils/timeFormat';
 
 export default function QueryPage() {
   const { profile } = useAuth();
@@ -76,8 +77,7 @@ export default function QueryPage() {
   };
 
   const formatDate = (dateString: string) => {
-    if (!dateString) return '-';
-    return new Date(dateString).toLocaleString('zh-CN');
+    return toBeijingTime(dateString);
   };
 
   const totalPages = Math.ceil(total / pageSize);
