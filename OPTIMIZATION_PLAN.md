@@ -25,6 +25,7 @@
 - [x] 创建时间格式化工具函数（转换为北京时间）
 - [x] 更新所有时间显示为 YYYY-MM-DD HH:MM:SS +08:00 格式
 - [x] 应用到：数据详情页、查询结果、上传历史、导出历史
+- [x] 将RINEX文件头部的时间标识从"GPS"或"UTC"替换为"北京时间"
 
 ### 5. 数据查询功能增强
 - [x] 现有查询条件：站点名称、RINEX版本、时间范围
@@ -56,6 +57,7 @@
   - QueryPage.tsx
   - UploadHistoryPage.tsx
   - ExportHistoryPage.tsx
+- 修改RINEX文件解析逻辑，将时间标识从"GPS"或"UTC"替换为"北京时间"
 
 ### 3. 数据完整性
 - 数据详情页面已显示站点名称（markerName）

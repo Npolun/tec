@@ -38,9 +38,13 @@ function parseObservationHeader(content: string): Record<string, any> {
         z: parseFloat(coords[2])
       };
     } else if (line.includes('TIME OF FIRST OBS')) {
-      header.firstObsTime = line.substring(0, 60).trim();
+      // 提取时间字符串并替换GPS为北京时间
+      const timeStr = line.substring(0, 60).trim();
+      header.firstObsTime = timeStr.replace(/GPS/gi, '北京时间').replace(/UTC/gi, '北京时间');
     } else if (line.includes('TIME OF LAST OBS')) {
-      header.lastObsTime = line.substring(0, 60).trim();
+      // 提取时间字符串并替换GPS为北京时间
+      const timeStr = line.substring(0, 60).trim();
+      header.lastObsTime = timeStr.replace(/GPS/gi, '北京时间').replace(/UTC/gi, '北京时间');
     } else if (line.includes('SYS / # / OBS TYPES')) {
       // RINEX 3.x 格式
       const system = line.substring(0, 1).trim();
