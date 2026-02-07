@@ -181,11 +181,17 @@ export default function DetailPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl font-light">观测数据示例</CardTitle>
+          <CardTitle className="text-xl font-light">
+            {data.header_info?.fileType?.includes('NAVIGATION') || 
+             data.header_info?.fileType?.includes('N') ? '导航数据示例' : '观测数据示例'}
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            {data.parsed_data?.records && Array.isArray(data.parsed_data.records) && data.parsed_data.records.length > 0 ? (
+            {/* 观测数据展示（按历元） */}
+            {data.parsed_data?.records && Array.isArray(data.parsed_data.records) && 
+             data.parsed_data.records.length > 0 && 
+             data.parsed_data.records[0]?.satellites ? (
               data.parsed_data.records.slice(0, 3).map((epoch: any, idx: number) => (
                 <div key={idx} className="border border-border rounded-md p-4">
                   <div className="mb-3">
@@ -203,6 +209,27 @@ export default function DetailPage() {
                   </div>
                 </div>
               ))
+            ) : 
+            /* 导航数据展示（按卫星） */
+            Array.isArray(data.parsed_data?.records) && data.parsed_data.records.length > 0 ? (
+              data.parsed_data.records.slice(0, 5).map((satellite: any, idx: number) => (
+                <div key={idx} className="border border-border rounded-md p-4">
+                  <div className="mb-3">
+                    <span className="text-sm font-medium text-foreground">
+                      卫星PRN：{satellite.sPRN || '-'}
+                    </span>
+                    <span className="ml-4 text-sm text-muted-foreground">
+                      历元时间：{satellite.year && satellite.month && satellite.day ? 
+                        `20${satellite.year}-${satellite.month}-${satellite.day} ${satellite.hour}:${satellite.minute}:${satellite.second}` : '-'}
+                    </span>
+                  </div>
+                  <div className="bg-muted p-4 rounded-md overflow-x-auto">
+                    <pre className="text-xs text-foreground">
+                      {JSON.stringify(satellite, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              ))
             ) : (
               <div className="bg-muted p-4 rounded-md overflow-x-auto">
                 <pre className="text-xs text-foreground">
@@ -212,7 +239,7 @@ export default function DetailPage() {
             )}
           </div>
           <p className="text-sm text-muted-foreground mt-4">
-            * 此处仅显示前3个历元的数据示例，完整数据请导出查看
+            * 此处仅显示部分数据示例，完整数据请导出查看
           </p>
         </CardContent>
       </Card>

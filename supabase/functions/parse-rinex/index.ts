@@ -172,26 +172,114 @@ function parseNavigationHeader(content: string): Record<string, any> {
   return header;
 }
 
-// 解析导航数据（简化版）
+// 解析导航数据，每8行为一个卫星的完整导航数据块
 function parseNavigationData(content: string): any[] {
   const lines = content.split('\n');
-  const data: any[] = [];
+  const result: any[] = [];
   let inData = false;
-  let count = 0;
+  let blockLines: string[] = [];
+  
+  // 定义数据字段名称（对应第2-8行的数据项）
+  const keys = [
+    "IODE", "Crs", "deltan", "M0", 
+    "Cuc", "e", "Cus", "sqrtA",
+    "TOE", "Cic", "OMEGA", "Cis", 
+    "i0", "Crc", "omega", "deltaomega",
+    "IDOT", "L2code", "GPSweek", "L2Pflag", 
+    "sACC", "sHEA", "TGD", "IODC",
+    "TTN", "fit", "spare1", "spare2"
+  ];
   
   for (const line of lines) {
+    // 检查是否到达数据部分
     if (line.includes('END OF HEADER')) {
       inData = true;
       continue;
     }
     
-    if (inData && line.trim() && count < 100) {
-      data.push({ raw: line.trim() });
-      count++;
+    if (!inData) continue;
+    
+    // 跳过空行
+    if (!line.trim()) continue;
+    
+    // 将当前行添加到数据块
+    blockLines.push(line);
+    
+    // 每8行组成一个完整的导航数据块
+    if (blockLines.length === 8) {
+      const dataDict: Record<string, string> = {};
+      
+      // 处理第一行：卫星PRN和时间信息
+      const firstLine = blockLines[0];
+      dataDict.sPRN = firstLine.substring(0, 2).trim();
+      dataDict.year = firstLine.substring(3, 5).trim();
+      dataDict.month = firstLine.substring(6, 8).trim();
+      dataDict.day = firstLine.substring(9, 11).trim();
+      dataDict.hour = firstLine.substring(12, 14).trim();
+      dataDict.minute = firstLine.substring(15, 17).trim();
+      dataDict.second = firstLine.substring(18, 22).trim();
+      dataDict.sa0 = firstLine.substring(22, 41).trim();
+      dataDict.sa1 = firstLine.substring(41, 60).trim();
+      dataDict.sa2 = firstLine.substring(60, 79).trim();
+      
+      // 处理第2-8行：每行4个数据项，每项19个字符
+      for (let i = 1; i < 8; i++) {
+        const line = blockLines[i];
+        // 从第4个字符开始，每19个字符一个数据项
+        const items: string[] = [];
+        for (let j = 3; j < line.length; j += 19) {
+          const item = line.substring(j, j + 19).trim();
+          if (item) items.push(item);
+        }
+        
+        // 将数据项映射到对应的字段名
+        const rowKeys = keys.slice((i - 1) * 4, i * 4);
+        for (let k = 0; k < items.length && k < rowKeys.length; k++) {
+          dataDict[rowKeys[k]] = items[k];
+        }
+      }
+      
+      result.push(dataDict);
+      blockLines = [];
+      
+      // 限制解析数量，避免处理过大文件
+      if (result.length >= 50) break;
     }
   }
   
-  return data;
+  // 处理最后一个不完整的数据块（如果有）
+  if (blockLines.length > 0 && blockLines.length === 8) {
+    const dataDict: Record<string, string> = {};
+    const firstLine = blockLines[0];
+    dataDict.sPRN = firstLine.substring(0, 2).trim();
+    dataDict.year = firstLine.substring(3, 5).trim();
+    dataDict.month = firstLine.substring(6, 8).trim();
+    dataDict.day = firstLine.substring(9, 11).trim();
+    dataDict.hour = firstLine.substring(12, 14).trim();
+    dataDict.minute = firstLine.substring(15, 17).trim();
+    dataDict.second = firstLine.substring(18, 22).trim();
+    dataDict.sa0 = firstLine.substring(22, 41).trim();
+    dataDict.sa1 = firstLine.substring(41, 60).trim();
+    dataDict.sa2 = firstLine.substring(60, 79).trim();
+    
+    for (let i = 1; i < 8; i++) {
+      const line = blockLines[i];
+      const items: string[] = [];
+      for (let j = 3; j < line.length; j += 19) {
+        const item = line.substring(j, j + 19).trim();
+        if (item) items.push(item);
+      }
+      
+      const rowKeys = keys.slice((i - 1) * 4, i * 4);
+      for (let k = 0; k < items.length && k < rowKeys.length; k++) {
+        dataDict[rowKeys[k]] = items[k];
+      }
+    }
+    
+    result.push(dataDict);
+  }
+  
+  return result;
 }
 
 Deno.serve(async (req) => {
