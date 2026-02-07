@@ -65,15 +65,241 @@ function parseObservationHeader(content: string): Record<string, any> {
   return header;
 }
 
-// 解析观测数据，按卫星分组
+// 解析观测数据，支持RINEX 2.x和3.x格式
 function parseObservationData(content: string, header: Record<string, any>): any[] {
   const lines = content.split('\n');
+  
+  // 判断RINEX版本
+  const version = header.rinexVersion || '';
+  const isVersion2 = version.startsWith('2');
+  
+  if (isVersion2) {
+    return parseObservationDataV2(lines, header);
+  } else {
+    return parseObservationDataV3(lines, header);
+  }
+}
+
+// 解析RINEX 2.x格式的观测数据
+function parseObservationDataV2(lines: string[], header: Record<string, any>): any[] {
+  const dataList: any[] = [];
+  let inData = false;
+  let satelliteData: string[] = [];
+  
+  // 获取观测类型列表
+  const obsTypes: string[] = header.observationTypes || [];
+  
+  // 判断是否为数据块头部（包含大写字母或?）
+  const isBodyHeaderLine = (line: string): boolean => {
+    for (const char of line) {
+      if (char >= 'A' && char <= 'Z' || char === '?') {
+        return true;
+      }
+    }
+    return false;
+  };
+  
+  for (const line of lines) {
+    if (line.includes('END OF HEADER')) {
+      inData = true;
+      continue;
+    }
+    
+    if (!inData) continue;
+    
+    // 检查是否为数据块头部
+    if (isBodyHeaderLine(line)) {
+      // 解析时间和卫星信息
+      const year = line.substring(1, 3).trim();
+      const month = line.substring(4, 6).trim();
+      const day = line.substring(7, 9).trim();
+      const hour = line.substring(10, 12).trim();
+      const minute = line.substring(13, 15).trim();
+      const milliseconds = line.substring(15, 26).trim();
+      const deviation = line.substring(27, 29).trim();
+      const satelliteInfo = line.substring(30).trimEnd();
+      
+      const data = {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        milliseconds,
+        deviation,
+        satellite_info: satelliteInfo,
+        satellite_data: [...satelliteData]
+      };
+      
+      satelliteData = [];
+      dataList.push(data);
+    } else {
+      // 存储卫星观测数据行
+      satelliteData.push(line);
+    }
+  }
+  
+  // 删除最后一个可能重复的数据块
+  if (dataList.length > 0) {
+    dataList.pop();
+  }
+  
+  // 合并数据块（处理跨行的卫星信息）
+  const mergedDataList = mergeDataBlocks(dataList);
+  
+  // 解析卫星信息
+  analyzeSatelliteInfo(mergedDataList);
+  
+  // 处理卫星数据，将卫星与观测数据一一对应
+  const processedDataList = processMultipleSatelliteData(mergedDataList);
+  
+  // 将观测类型与数据对应
+  const finalDataList = processedDataList.map(data => 
+    extractSatelliteData(data, obsTypes)
+  );
+  
+  // 只返回前10个历元
+  return finalDataList.slice(0, 10);
+}
+
+// 合并数据块
+function mergeDataBlocks(dataList: any[]): any[] {
+  const mergedList: any[] = [];
+  let prevData: any = null;
+  
+  for (const data of dataList) {
+    const isEmpty = !data.year && !data.month && !data.day && 
+                    !data.hour && !data.minute && !data.milliseconds && 
+                    !data.deviation;
+    const hasSatInfo = data.satellite_info.trim() !== '';
+    
+    if (isEmpty && hasSatInfo && prevData) {
+      // 合并到上一个数据块
+      prevData.satellite_info += data.satellite_info.trim();
+      prevData.satellite_data.push(...data.satellite_data);
+    } else {
+      // 添加新数据块
+      mergedList.push({ ...data });
+      prevData = mergedList[mergedList.length - 1];
+    }
+  }
+  
+  return mergedList;
+}
+
+// 解析卫星信息
+function analyzeSatelliteInfo(dataList: any[]): void {
+  for (const data of dataList) {
+    const satInfo = data.satellite_info;
+    const numSatellites = parseInt(satInfo.substring(0, 2).trim()) || 0;
+    const satelliteNames: string[] = [];
+    
+    for (let i = 2; i < satInfo.length; i += 3) {
+      const satName = satInfo.substring(i, i + 3).trim();
+      if (satName) satelliteNames.push(satName);
+    }
+    
+    data.num_satellites = numSatellites;
+    data.satellite_names = satelliteNames;
+  }
+}
+
+// 处理多个卫星数据
+function processMultipleSatelliteData(dataList: any[]): any[] {
+  return dataList.map(data => processSatelliteData(data));
+}
+
+// 处理单个数据块的卫星数据
+function processSatelliteData(data: any): any {
+  let numSatelliteData = data.satellite_data.length;
+  if (numSatelliteData % 2 !== 0) {
+    numSatelliteData += 1;
+  }
+  
+  const A = Math.floor(numSatelliteData / data.num_satellites);
+  const processedDataBlocks: any[] = [];
+  
+  let m = 0;
+  for (let i = 0; i < data.satellite_data.length; i += A) {
+    if (m >= data.satellite_names.length) break;
+    
+    const satelliteName = data.satellite_names[m];
+    const block: any = {};
+    block[satelliteName] = data.satellite_data.slice(i, i + A);
+    processedDataBlocks.push(block);
+    m++;
+  }
+  
+  return {
+    ...data,
+    process_data: processedDataBlocks
+  };
+}
+
+// 提取卫星数据并与观测类型对应
+function extractSatelliteData(data: any, obsTypes: string[]): any {
+  const satelliteData: Record<string, any[]> = {};
+  
+  // 处理每个卫星的数据
+  for (const entry of data.process_data) {
+    for (const [satellite, dataLines] of Object.entries(entry)) {
+      if (!satelliteData[satellite]) {
+        satelliteData[satellite] = [];
+      }
+      
+      let i = 0;
+      while (i < (dataLines as string[]).length) {
+        const line = (dataLines as string[])[i];
+        const processedLine = line.trim().split(/\s+/);
+        
+        if (i + 1 < (dataLines as string[]).length) {
+          const nextLine = (dataLines as string[])[i + 1];
+          const nextProcessedLine = nextLine.trim().split(/\s+/);
+          const combinedLine = [...processedLine, ...nextProcessedLine];
+          satelliteData[satellite].push(combinedLine);
+          i += 2;
+        } else {
+          satelliteData[satellite].push(processedLine);
+          i += 1;
+        }
+      }
+    }
+  }
+  
+  // 将观测值与观测类型对应
+  const processedSatelliteData: Record<string, any[]> = {};
+  for (const [satellite, dataLines] of Object.entries(satelliteData)) {
+    processedSatelliteData[satellite] = [];
+    
+    for (const line of dataLines) {
+      const observationMapping: Record<string, string> = {};
+      for (let i = 0; i < line.length; i++) {
+        if (i < obsTypes.length) {
+          observationMapping[obsTypes[i]] = line[i];
+        } else {
+          observationMapping[`NULL${i - obsTypes.length + 1}`] = line[i];
+        }
+      }
+      processedSatelliteData[satellite].push(observationMapping);
+    }
+  }
+  
+  // 构建最终数据结构
+  const timestamp = `20${data.year}-${data.month.padStart(2, '0')}-${data.day.padStart(2, '0')} ${data.hour.padStart(2, '0')}:${data.minute.padStart(2, '0')}:${data.milliseconds}`;
+  
+  return {
+    timestamp,
+    flag: data.deviation,
+    numSatellites: data.num_satellites,
+    satellites: processedSatelliteData
+  };
+}
+
+// 解析RINEX 3.x格式的观测数据
+function parseObservationDataV3(lines: string[], header: Record<string, any>): any[] {
   const epochs: any[] = [];
   let inData = false;
   let currentEpoch: any = null;
-  let currentSatellites: string[] = [];
-  let satIndex = 0;
-  let lineIndex = 0;
   
   // 获取观测类型列表
   let obsTypes: string[] = [];
@@ -113,9 +339,6 @@ function parseObservationData(content: string, header: Record<string, any>): any
         numSatellites: parseInt(parts[8] || '0'),
         satellites: {}
       };
-      currentSatellites = [];
-      satIndex = 0;
-      lineIndex = 0;
     } else if (currentEpoch && line.trim()) {
       // 解析卫星观测数据
       // RINEX 3.x 格式：每行一个卫星的所有观测值
