@@ -8,6 +8,7 @@ import { createUploadTask, updateUploadTaskStatus } from '@/services/api';
 import { supabase } from '@/db/supabase';
 import { Upload, FileText, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
+import DuplicateFileDialog from '@/components/DuplicateFileDialog';
 import type { FileType } from '@/types';
 
 interface UploadFile {
@@ -18,10 +19,17 @@ interface UploadFile {
   taskId?: string;
 }
 
+interface DuplicateFileInfo {
+  index: number;
+  fileName: string;
+  originalName: string;
+}
+
 export default function UploadPage() {
   const { profile } = useAuth();
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [duplicateFile, setDuplicateFile] = useState<DuplicateFileInfo | null>(null);
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     const newFiles: UploadFile[] = acceptedFiles.map((file) => ({
@@ -51,7 +59,44 @@ export default function UploadPage() {
     return 'text';
   };
 
-  const uploadFile = async (uploadFile: UploadFile, index: number) => {
+  // 生成带版本号的文件名
+  const generateVersionedFileName = (fileName: string, version: number): string => {
+    const lastDotIndex = fileName.lastIndexOf('.');
+    if (lastDotIndex === -1) {
+      return `${fileName}(${version})`;
+    }
+    const nameWithoutExt = fileName.substring(0, lastDotIndex);
+    const ext = fileName.substring(lastDotIndex);
+    return `${nameWithoutExt}(${version})${ext}`;
+  };
+
+  // 查找可用的文件名（带版本号）
+  const findAvailableFileName = async (userId: string, originalFileName: string): Promise<string> => {
+    let version = 1;
+    let newFileName = generateVersionedFileName(originalFileName, version);
+    
+    while (true) {
+      const { data: existingFiles } = await supabase.storage
+        .from('rinex-files')
+        .list(`${userId}/uploads`, {
+          search: newFileName
+        });
+      
+      if (!existingFiles || existingFiles.length === 0) {
+        return newFileName;
+      }
+      
+      version++;
+      newFileName = generateVersionedFileName(originalFileName, version);
+      
+      // 防止无限循环
+      if (version > 100) {
+        return `${Date.now()}_${originalFileName}`;
+      }
+    }
+  };
+
+  const uploadFile = async (uploadFile: UploadFile, index: number, forceFileName?: string) => {
     if (!profile) return;
 
     try {
@@ -61,36 +106,29 @@ export default function UploadPage() {
       );
 
       const fileType = getFileType(uploadFile.file.name);
-      const fileName = uploadFile.file.name;
+      const fileName = forceFileName || uploadFile.file.name;
       
-      // 检查是否存在同名文件
-      const { data: existingFiles } = await supabase.storage
-        .from('rinex-files')
-        .list(`${profile.id}/uploads`, {
-          search: fileName
-        });
-      
-      if (existingFiles && existingFiles.length > 0) {
-        // 存在同名文件，询问用户
-        const userChoice = window.confirm(
-          `检测到同名文件"${fileName}"已存在。\n\n点击"确定"覆盖原文件\n点击"取消"修改文件名后重新上传`
-        );
+      // 如果没有强制指定文件名，检查是否存在同名文件
+      if (!forceFileName) {
+        const { data: existingFiles } = await supabase.storage
+          .from('rinex-files')
+          .list(`${profile.id}/uploads`, {
+            search: fileName
+          });
         
-        if (!userChoice) {
-          // 用户选择取消，提示修改文件名
+        if (existingFiles && existingFiles.length > 0) {
+          // 存在同名文件，显示对话框
+          setDuplicateFile({
+            index,
+            fileName,
+            originalName: uploadFile.file.name
+          });
+          // 暂停上传，等待用户选择
           setFiles((prev) =>
-            prev.map((f, i) => 
-              i === index 
-                ? { ...f, status: 'error', error: '请修改文件名后重新上传' } 
-                : f
-            )
+            prev.map((f, i) => (i === index ? { ...f, status: 'pending', progress: 0 } : f))
           );
           return;
         }
-        
-        // 用户选择覆盖，删除旧文件
-        const oldFilePath = `${profile.id}/uploads/${existingFiles[0].name}`;
-        await supabase.storage.from('rinex-files').remove([oldFilePath]);
       }
       
       // 修复：文件路径第一层必须是用户ID，以符合Storage RLS策略
@@ -163,6 +201,71 @@ export default function UploadPage() {
         await updateUploadTaskStatus(uploadFile.taskId, 'failed', error.message);
       }
     }
+  };
+
+  // 处理重命名上传
+  const handleRenameUpload = async () => {
+    if (!duplicateFile || !profile) return;
+    
+    const { index, originalName } = duplicateFile;
+    setDuplicateFile(null);
+    
+    // 查找可用的文件名
+    const newFileName = await findAvailableFileName(profile.id, originalName);
+    
+    // 使用新文件名上传
+    await uploadFile(files[index], index, newFileName);
+  };
+
+  // 处理覆盖上传
+  const handleOverwriteUpload = async () => {
+    if (!duplicateFile || !profile) return;
+    
+    const { index, fileName } = duplicateFile;
+    
+    // 二次确认
+    const confirmed = window.confirm(
+      `确定要覆盖文件"${fileName}"吗？\n\n此操作不可逆，原文件将被永久删除。`
+    );
+    
+    if (!confirmed) {
+      setDuplicateFile(null);
+      return;
+    }
+    
+    setDuplicateFile(null);
+    
+    // 删除旧文件
+    const { data: existingFiles } = await supabase.storage
+      .from('rinex-files')
+      .list(`${profile.id}/uploads`, {
+        search: fileName
+      });
+    
+    if (existingFiles && existingFiles.length > 0) {
+      const oldFilePath = `${profile.id}/uploads/${existingFiles[0].name}`;
+      await supabase.storage.from('rinex-files').remove([oldFilePath]);
+    }
+    
+    // 使用原文件名上传
+    await uploadFile(files[index], index, fileName);
+  };
+
+  // 处理取消上传
+  const handleCancelUpload = () => {
+    if (!duplicateFile) return;
+    
+    const { index } = duplicateFile;
+    setDuplicateFile(null);
+    
+    // 标记为错误状态
+    setFiles((prev) =>
+      prev.map((f, i) => 
+        i === index 
+          ? { ...f, status: 'error', error: '用户取消上传' } 
+          : f
+      )
+    );
   };
 
   const handleUploadAll = async () => {
@@ -303,6 +406,17 @@ export default function UploadPage() {
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {/* 同名文件处理对话框 */}
+      {duplicateFile && (
+        <DuplicateFileDialog
+          open={!!duplicateFile}
+          fileName={duplicateFile.fileName}
+          onRename={handleRenameUpload}
+          onOverwrite={handleOverwriteUpload}
+          onCancel={handleCancelUpload}
+        />
       )}
     </div>
   );
