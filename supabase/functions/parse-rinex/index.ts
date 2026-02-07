@@ -297,25 +297,23 @@ function extractSatelliteData(data: any, obsTypes: string[]): any {
 
 // 解析RINEX 3.x格式的观测数据
 function parseObservationDataV3(lines: string[], header: Record<string, any>): any[] {
-  const epochs: any[] = [];
+  const dataBlocks: any[] = [];
   let inData = false;
-  let currentEpoch: any = null;
+  let currentHeader: any = null;
+  let currentBody: Record<string, string[]> = {};
   
-  // 获取观测类型列表
-  let obsTypes: string[] = [];
-  if (header.observationTypes) {
-    if (Array.isArray(header.observationTypes)) {
-      // RINEX 2.x
-      obsTypes = header.observationTypes;
-    } else {
-      // RINEX 3.x - 使用GPS的观测类型
-      obsTypes = header.observationTypes['G'] || [];
+  // 获取观测类型字典（按卫星系统分组）
+  const obsTypesDict: Record<string, string[]> = {};
+  if (header.observationTypes && typeof header.observationTypes === 'object') {
+    // RINEX 3.x格式：按卫星系统分别定义
+    for (const [system, types] of Object.entries(header.observationTypes)) {
+      if (Array.isArray(types)) {
+        obsTypesDict[system] = types;
+      }
     }
   }
   
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    
+  for (const line of lines) {
     if (line.includes('END OF HEADER')) {
       inData = true;
       continue;
@@ -325,53 +323,108 @@ function parseObservationDataV3(lines: string[], header: Record<string, any>): a
     
     // 检查是否是历元行（以 > 开头）
     if (line.startsWith('>')) {
-      // 保存上一个历元
-      if (currentEpoch && Object.keys(currentEpoch.satellites).length > 0) {
-        epochs.push(currentEpoch);
-        if (epochs.length >= 10) break; // 只取前10个历元作为示例
+      // 保存上一个数据块
+      if (currentHeader !== null) {
+        dataBlocks.push({
+          header: currentHeader,
+          body: currentBody
+        });
+        currentBody = {};
       }
       
-      // 解析新历元
-      const parts = line.trim().split(/\s+/);
-      currentEpoch = {
-        timestamp: `${parts[1]}-${parts[2].padStart(2, '0')}-${parts[3].padStart(2, '0')} ${parts[4].padStart(2, '0')}:${parts[5].padStart(2, '0')}:${parts[6]}`,
-        flag: parts[7],
-        numSatellites: parseInt(parts[8] || '0'),
-        satellites: {}
-      };
-    } else if (currentEpoch && line.trim()) {
-      // 解析卫星观测数据
-      // RINEX 3.x 格式：每行一个卫星的所有观测值
-      const satId = line.substring(0, 3).trim();
+      // 解析新历元的头部信息
+      const year = line.substring(2, 6).trim();
+      const month = line.substring(7, 9).trim();
+      const day = line.substring(10, 12).trim();
+      const hour = line.substring(13, 15).trim();
+      const minute = line.substring(16, 18).trim();
+      const milliseconds = line.substring(19, 28).trim();
+      const status = line.substring(30, 31).trim();
+      const numSatellites = line.substring(31, 34).trim();
+      const deviation = line.substring(35).trim();
       
-      if (satId && satId.length >= 2) {
-        // 这是一个卫星ID行
-        const satData: Record<string, string> = {};
-        const dataLine = line.substring(3).trim();
-        
-        // 每个观测值占16个字符
-        let pos = 0;
-        for (let j = 0; j < obsTypes.length && pos < dataLine.length; j++) {
-          const obsValue = dataLine.substring(pos, pos + 16).trim();
-          if (obsValue) {
-            satData[obsTypes[j]] = obsValue;
+      currentHeader = {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        milliseconds,
+        status,
+        num_satellites: numSatellites,
+        deviation
+      };
+    } else if (line.trim()) {
+      // 解析卫星观测数据行
+      const satellite = line.substring(0, 3).trim();
+      
+      if (satellite) {
+        // 从第4个字符开始，每16个字符提取一个观测值
+        const dataValues: string[] = [];
+        for (let i = 3; i < line.length; i += 16) {
+          const value = line.substring(i, i + 16).trim();
+          if (value) {
+            dataValues.push(value);
           }
-          pos += 16;
         }
         
-        if (Object.keys(satData).length > 0) {
-          currentEpoch.satellites[satId] = satData;
-        }
+        currentBody[satellite] = dataValues;
       }
     }
   }
   
-  // 保存最后一个历元
-  if (currentEpoch && Object.keys(currentEpoch.satellites).length > 0) {
-    epochs.push(currentEpoch);
+  // 保存最后一个数据块
+  if (currentHeader !== null) {
+    dataBlocks.push({
+      header: currentHeader,
+      body: currentBody
+    });
   }
   
-  return epochs;
+  // 将观测值与观测类型对应
+  const combinedData = combineDataWithObsTypes(obsTypesDict, dataBlocks);
+  
+  // 只返回前10个历元
+  return combinedData.slice(0, 10);
+}
+
+// 将观测值与观测类型对应
+function combineDataWithObsTypes(obsTypesDict: Record<string, string[]>, dataBlocks: any[]): any[] {
+  const combinedData: any[] = [];
+  
+  for (const block of dataBlocks) {
+    const header = block.header;
+    const body = block.body;
+    const combinedBody: Record<string, Record<string, string>> = {};
+    
+    for (const [satellite, values] of Object.entries(body)) {
+      const firstLetter = satellite[0]; // 获取卫星系统标识（首字母）
+      
+      if (obsTypesDict[firstLetter]) {
+        const obsTypes = obsTypesDict[firstLetter];
+        const combinedSubBody: Record<string, string> = {};
+        
+        // 将观测值与观测类型一一对应
+        for (let i = 0; i < obsTypes.length && i < (values as string[]).length; i++) {
+          combinedSubBody[obsTypes[i]] = (values as string[])[i];
+        }
+        
+        combinedBody[satellite] = combinedSubBody;
+      }
+    }
+    
+    // 构建最终数据结构
+    const timestamp = `${header.year}-${header.month.padStart(2, '0')}-${header.day.padStart(2, '0')} ${header.hour.padStart(2, '0')}:${header.minute.padStart(2, '0')}:${header.milliseconds}`;
+    
+    combinedData.push({
+      timestamp,
+      flag: header.status,
+      numSatellites: parseInt(header.num_satellites) || 0,
+      satellites: combinedBody
+    });
+  }
+  
+  return combinedData;
 }
 
 // 解析RINEX导航文件头部信息

@@ -85,20 +85,47 @@
 #### 数据块结构
 - **历元行**：以`>`开头
   - 格式：`> YYYY MM DD HH MM SS.SSSSSSS  F NN`
-  - YYYY: 年份（四位数）
-  - 其他字段同RINEX 2.x
+  - 位置：
+    * 年份（2-6）：YYYY
+    * 月份（7-9）：MM
+    * 日期（10-12）：DD
+    * 小时（13-15）：HH
+    * 分钟（16-18）：MM
+    * 秒（19-28）：SS.SSSSSSS
+    * 状态标志（30-31）：F
+    * 卫星数量（31-34）：NN
+    * 偏差（35-）：deviation
 
 - **卫星观测行**：每行一个卫星的所有观测值
   - 格式：`SNN OBSERVATION_VALUES`
-  - S: 卫星系统（G=GPS, R=GLONASS, E=Galileo, C=BeiDou）
-  - NN: 卫星PRN号
-  - OBSERVATION_VALUES: 观测值，每个占16个字符
+  - 位置：
+    * 卫星ID（0-3）：如G19、R02、E05、C06
+    * 观测值（从第3个字符开始）：每16个字符一个观测值
+  - 观测值格式：每个观测值占16个字符（14位数据+LLI+信号强度）
 
 #### 解析流程
 1. 识别历元行（以`>`开头）
-2. 解析时间信息和卫星数量
+2. 按固定位置解析时间信息、状态标志和卫星数量
 3. 逐行解析每个卫星的观测数据
-4. 每个观测值占16个字符，按观测类型顺序排列
+4. 从第3个字符开始，每16个字符提取一个观测值
+5. 根据卫星系统（首字母）找到对应的观测类型列表
+6. 将观测值与观测类型一一对应
+
+#### 观测类型定义
+RINEX 3.x在头文件中按卫星系统分别定义观测类型：
+```
+SYS / # / OBS TYPES
+G   12 C1C L1C D1C S1C C2W L2W D2W S2W C5Q L5Q D5Q S5Q  SYS / # / OBS TYPES
+R    8 C1C L1C D1C S1C C2P L2P D2P S2P                  SYS / # / OBS TYPES
+E   12 C1C L1C D1C S1C C5Q L5Q D5Q S5Q C7Q L7Q D7Q S7Q  SYS / # / OBS TYPES
+C   12 C2I L2I D2I S2I C7I L7I D7I S7I C6I L6I D6I S6I  SYS / # / OBS TYPES
+```
+
+#### 数据匹配逻辑
+1. 提取卫星ID的首字母（G/R/E/C/J）
+2. 查找该卫星系统对应的观测类型列表
+3. 按顺序将观测值与观测类型匹配
+4. 生成`{观测类型: 观测值}`的字典结构
 
 ## 字段说明
 
