@@ -184,13 +184,35 @@ export default function DetailPage() {
           <CardTitle className="text-xl font-light">观测数据示例</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="bg-muted p-4 rounded-md overflow-x-auto">
-            <pre className="text-xs text-foreground">
-              {JSON.stringify(data.parsed_data, null, 2)}
-            </pre>
+          <div className="space-y-4">
+            {data.parsed_data?.records && Array.isArray(data.parsed_data.records) && data.parsed_data.records.length > 0 ? (
+              data.parsed_data.records.slice(0, 3).map((epoch: any, idx: number) => (
+                <div key={idx} className="border border-border rounded-md p-4">
+                  <div className="mb-3">
+                    <span className="text-sm font-medium text-foreground">
+                      历元时间：{epoch.timestamp || '-'}
+                    </span>
+                    <span className="ml-4 text-sm text-muted-foreground">
+                      卫星数量：{epoch.numSatellites || Object.keys(epoch.satellites || {}).length}
+                    </span>
+                  </div>
+                  <div className="bg-muted p-4 rounded-md overflow-x-auto">
+                    <pre className="text-xs text-foreground">
+                      {JSON.stringify(epoch.satellites, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="bg-muted p-4 rounded-md overflow-x-auto">
+                <pre className="text-xs text-foreground">
+                  {JSON.stringify(data.parsed_data, null, 2)}
+                </pre>
+              </div>
+            )}
           </div>
           <p className="text-sm text-muted-foreground mt-4">
-            * 此处仅显示部分数据示例，完整数据请导出查看
+            * 此处仅显示前3个历元的数据示例，完整数据请导出查看
           </p>
         </CardContent>
       </Card>

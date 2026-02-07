@@ -56,7 +56,7 @@ function NavLinks({ mobile = false, onNavigate }: { mobile?: boolean; onNavigate
             )}
           >
             {item.icon}
-            <span>{item.name}</span>
+
           </Link>
         );
       })}
