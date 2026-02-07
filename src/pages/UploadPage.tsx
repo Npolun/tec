@@ -61,7 +61,8 @@ export default function UploadPage() {
       );
 
       const fileType = getFileType(uploadFile.file.name);
-      const filePath = `uploads/${profile.id}/${Date.now()}_${uploadFile.file.name}`;
+      // 修复：文件路径第一层必须是用户ID，以符合Storage RLS策略
+      const filePath = `${profile.id}/uploads/${Date.now()}_${uploadFile.file.name}`;
 
       // 创建上传任务
       const taskId = await createUploadTask(
