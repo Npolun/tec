@@ -92,10 +92,10 @@ export default function HomePage() {
             本系统专注于RINEX数据（GNSS观测数据和导航电文）的上传、解析、存储、查询与导出，
             为科研人员提供高效、便捷的数据管理和处理工具。
           </p>
-          <div className="space-y-2">
+          <div className="space-y-4">
             <h3 className="text-foreground font-normal">主要功能：</h3>
             <ul className="list-disc list-inside space-y-1 ml-2">
-              <li>支持.o、.n、.txt格式的RINEX文件上传</li>
+              <li>支持RINEX格式文件上传（观测文件如 .17o、导航文件如 .17n 等）</li>
               <li>自动解析文件头信息和观测数据</li>
               <li>基于元数据的高级查询功能</li>
               <li>数据导出为TXT格式</li>

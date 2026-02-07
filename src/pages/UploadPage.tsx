@@ -35,15 +35,19 @@ export default function UploadPage() {
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: {
-      'text/plain': ['.o', '.n', '.txt'],
+      'application/octet-stream': ['.o', '.n', '.17o', '.17n', '.18o', '.18n', '.19o', '.19n', '.20o', '.20n', '.21o', '.21n', '.22o', '.22n', '.23o', '.23n', '.24o', '.24n'],
+      'text/plain': ['.txt'],
     },
     disabled: uploading,
   });
 
   const getFileType = (filename: string): FileType => {
-    const ext = filename.toLowerCase().split('.').pop();
-    if (ext === 'o') return 'observation';
-    if (ext === 'n') return 'navigation';
+    // RINEX文件格式：文件名+日期+类型标识
+    // 例如：gxzy0010.17o (观测文件), auto0010.17n (导航文件)
+    // 检查文件名的最后一个字符来判断类型
+    const lastChar = filename.toLowerCase().slice(-1);
+    if (lastChar === 'o') return 'observation';
+    if (lastChar === 'n') return 'navigation';
     return 'text';
   };
 
@@ -183,7 +187,7 @@ export default function UploadPage() {
       <div>
         <h1 className="text-3xl font-light text-foreground mb-2">数据上传</h1>
         <p className="text-muted-foreground">
-          上传RINEX格式文件（.o、.n、.txt）进行解析和存储
+          上传RINEX格式文件（如 gxzy0010.17o、auto0010.17n 等）进行解析和存储
         </p>
       </div>
 
@@ -212,7 +216,7 @@ export default function UploadPage() {
               {isDragActive ? '释放文件以上传' : '拖拽文件到此处，或点击选择文件'}
             </p>
             <p className="text-sm text-muted-foreground">
-              支持 .o、.n、.txt 格式文件
+              支持 RINEX 格式文件（如 .17o, .17n, .18o, .18n 等）和 .txt 文件
             </p>
           </div>
         </CardContent>

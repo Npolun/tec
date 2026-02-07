@@ -1,4 +1,8 @@
 // Edge Function: 解析RINEX文件
+// RINEX文件格式说明：
+// - 观测文件：如 gxzy0010.17o（文件名+日期+o）
+// - 导航文件：如 auto0010.17n（文件名+日期+n）
+// - 文件类型通过文件名最后一个字符判断
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const corsHeaders = {
